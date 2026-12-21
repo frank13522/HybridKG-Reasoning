@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+demo/*.webm
+demo/demo_contact_sheet.png
+profile_reasoner.py
+.DS_Store
