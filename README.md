@@ -84,12 +84,12 @@ HybridKGReasoning/
 ├── web/                      # 无外部依赖的 HTML/CSS/JavaScript 前端
 ├── experiments/              # 校准器、真实结果、逐题预测和论文图
 ├── tests/                    # 数据与算法回归测试
-└── demo/                     # 系统截图与 37.04 秒 MP4 DEMO
+└── demo/                     # 系统截图与 36.04 秒 MP4 DEMO
 ```
 
 ## 6. DEMO 与论文图
 
-课程提交包中的 `demo/HybridKG_DEMO.mp4` 时长 37.04 秒，1440×900，25 fps，内容依次为：
+课程提交包中的 `demo/HybridKG_DEMO.mp4` 时长 36.04 秒，1440×900，25 fps，内容依次为：
 
 1. 完整框架回答 Q08 并展示两跳证据；
 2. 无校准版本误选“UCB → 多臂老虎机方法”；
