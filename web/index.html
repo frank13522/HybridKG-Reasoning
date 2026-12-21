@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>HybridKG · 多跳推理与幻觉抑制</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">H</span><div><b>HybridKG</b><small>可核验的知识图谱多跳推理</small></div></div>
+    <div class="status"><i></i><span id="health">正在连接本地推理服务</span></div>
+  </header>
+  <main>
+    <section class="hero">
+      <div><span class="eyebrow">PROBLEM · METHOD · VERIFICATION</span><h1>让每一步推理，<br><em>都有路径与证据。</em></h1><p>A*、MCTS 与遗传算法协同搜索，小样本校准与对比式证据核验共同抑制无依据回答。</p></div>
+      <div class="hero-metrics"><div><b id="entityCount">—</b><span>实体</span></div><div><b id="tripleCount">—</b><span>真值三元组</span></div><div><b id="queryCount">—</b><span>多跳问题</span></div></div>
+    </section>
+
+    <nav class="tabs"><button class="active" data-panel="reasoning">在线推理</button><button data-panel="experiments">真实实验</button><button data-panel="about">方法说明</button></nav>
+
+    <section id="reasoning" class="panel active">
+      <div class="workspace">
+        <aside class="query-panel">
+          <div class="section-title"><span>01</span><h2>选择问题</h2></div>
+          <label>测试问题<select id="querySelect"></select></label>
+          <div id="questionText" class="question"></div>
+          <div class="controls">
+            <label>推理方法<select id="methodSelect">
+              <option value="hybrid_full">完整混合框架</option>
+              <option value="hybrid_no_calibration">混合框架 · 无校准</option>
+              <option value="hybrid_no_ga">混合框架 · 无遗传算法</option>
+              <option value="ga_semantic">语义引导遗传算法</option>
+              <option value="mcts_semantic">语义引导 MCTS</option>
+              <option value="astar_lexical">词法引导 A*</option>
+              <option value="retrieval_only">单步检索基线</option>
+            </select></label>
+            <label>随机种子<input id="seedInput" type="number" value="20261221"></label>
+          </div>
+          <button id="runButton" class="run">运行推理 <span>→</span></button>
+          <p class="note">所有计算在本机完成；演示不调用在线大模型。</p>
+        </aside>
+        <div class="result-panel">
+          <div class="section-title"><span>02</span><h2>推理结果</h2><b id="runtime"></b></div>
+          <div id="emptyState" class="empty"><div class="empty-orbit">⌁</div><p>选择问题并运行，查看答案、完整路径与逐跳证据。</p></div>
+          <div id="resultContent" hidden>
+            <div class="answer-card"><div><span>预测答案</span><strong id="answer"></strong></div><div class="confidence"><span id="confidenceLabel">路径置信度</span><b id="confidence"></b><div><i id="confidenceBar"></i></div></div></div>
+            <div id="abstention" class="abstention" hidden>置信度低于 0.43，系统拒答，避免输出无充分依据的答案。</div>
+            <div class="subsection"><h3>实体路径</h3><div id="entityPath" class="path"></div></div>
+            <div class="subsection"><h3>证据核验</h3><div id="evidenceList" class="evidence-list"></div></div>
+            <details><summary>候选路径评分与校准特征</summary><div class="table-wrap"><table><thead><tr><th>答案</th><th>关系序列</th><th>校准概率</th><th>语义均分</th><th>实体重合</th><th>证据边际</th></tr></thead><tbody id="candidateRows"></tbody></table></div></details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="experiments" class="panel">
+      <div class="section-title"><span>03</span><h2>22 道独立测试题 · 3 个随机种子</h2></div>
+      <div class="table-wrap experiment-table"><table><thead><tr><th>方法</th><th>答案准确率</th><th>选择准确率</th><th>拒答率</th><th>无依据输出率</th><th>平均耗时 / ms</th></tr></thead><tbody id="experimentRows"></tbody></table></div>
+      <p class="note">答案准确率以全部测试题为分母，拒答计为未答对；选择准确率仅统计实际作答题。结果为受控教学数据上的真实运行值，不代表公开大规模基准性能。</p>
+    </section>
+
+    <section id="about" class="panel prose">
+      <div class="section-title"><span>04</span><h2>一个可解释、可复现的推理闭环</h2></div>
+      <div class="method-grid"><article><b>混合路径搜索</b><p>A* 提供高优先级候选，MCTS 通过采样探索，遗传算法在离散关系序列上组合与变异。</p></article><article><b>离线语义引导</b><p>大模型仅缓存“问题—关系类型”相关性，不提供答案与路径顺序；不存在在线调用依赖。</p></article><article><b>小样本校准</b><p>仅使用 8 道训练题，根据语义、词法、实体重合和证据边际等 10 维特征重排路径。</p></article><article><b>证据核验与拒答</b><p>逐跳检查真值三元组，并与尾实体替换的干扰证据比较；低置信度时不强行作答。</p></article></div>
+    </section>
+  </main>
+  <footer>HybridKG · 人工智能课程论文配套系统 <span>标准库后端 / 原生 Web 前端</span></footer>
+  <script src="/app.js"></script>
+</body>
+</html>
