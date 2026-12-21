@@ -1,95 +1,151 @@
-const $ = (selector) => document.querySelector(selector);
-const labels = {
-  uses:'使用', belongs_to:'属于', depends_on:'依赖', combines:'结合', applied_to:'应用于',
-  includes:'包含', published_in:'发表于', mitigates:'缓解', evaluated_by:'评价指标', proposed_by:'提出者'
-};
+const $ = (id) => document.getElementById(id);
 const methodNames = {
-  retrieval_only:'单步检索基线', astar_lexical:'词法引导 A*', mcts_semantic:'语义引导 MCTS',
-  ga_semantic:'语义引导遗传算法', hybrid_no_ga:'混合框架（无 GA）',
-  hybrid_no_calibration:'混合框架（无校准）', hybrid_full:'完整混合框架'
+  retrieval_only: '单步检索基线', astar_lexical: '词法引导 A*',
+  mcts_semantic: '语义引导 MCTS', ga_semantic: '语义引导遗传算法',
+  hybrid_no_ga: '混合框架（无 GA）', hybrid_no_calibration: '混合框架（无校准）',
+  hybrid_full: '完整混合框架'
 };
+const relationNames = {
+  proposed_by: '提出者', published_in: '发表于', uses: '使用', depends_on: '依赖',
+  belongs_to: '属于', applied_to: '应用于', combines: '结合', includes: '包含',
+  mitigates: '缓解', evaluated_by: '评价指标'
+};
+let samples = [];
 
-async function api(path, options) {
-  const response = await fetch(path, options);
+function toast(message) {
+  $('toast').textContent = message;
+  $('toast').classList.remove('hidden');
+  setTimeout(() => $('toast').classList.add('hidden'), 4200);
+}
+
+async function fetchJSON(url, options) {
+  const response = await fetch(url, options);
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || '请求失败');
+  if (!response.ok) throw new Error(data.error || `请求失败 (${response.status})`);
   return data;
 }
 
-function pct(value) { return `${(100 * value).toFixed(2)}%`; }
-function metric(value, digits=3) { return Number(value || 0).toFixed(digits); }
-
-async function initialize() {
-  const [health, samples] = await Promise.all([api('/api/health'), api('/api/samples')]);
-  $('#health').textContent = '本地服务已连接 · 无需在线模型';
-  $('#entityCount').textContent = health.entity_count;
-  $('#tripleCount').textContent = health.triple_count;
-  $('#queryCount').textContent = health.query_count;
-  const testSamples = samples.filter(q => q.split === 'test');
-  $('#querySelect').innerHTML = testSamples.map(q => `<option value="${q.id}">${q.id.toUpperCase()} · ${q.question}</option>`).join('');
-  $('#querySelect').value = 'q08';
-  updateQuestion(samples);
-  $('#querySelect').addEventListener('change', () => updateQuestion(samples));
-  loadExperiments();
+function updateQuestion() {
+  const sample = samples.find(item => item.id === $('sampleSelect').value);
+  if (!sample) return;
+  $('questionCard').innerHTML = `<strong>${sample.question}</strong><small>起点：${sample.start} · ${sample.hops} 跳 · ${sample.split === 'test' ? '独立测试集' : '校准训练集'}</small>`;
 }
 
-function updateQuestion(samples) {
-  const query = samples.find(q => q.id === $('#querySelect').value);
-  $('#questionText').textContent = query ? `${query.question}（${query.hops} 跳）` : '';
+function setLoading(loading) {
+  $('runButton').disabled = loading;
+  $('emptyState').classList.add('hidden');
+  $('resultContent').classList.toggle('hidden', loading);
+  $('loadingState').classList.toggle('hidden', !loading);
 }
 
-async function runReasoning() {
-  const button = $('#runButton');
-  button.disabled = true;
-  button.innerHTML = '正在搜索与核验…';
-  try {
-    const result = await api('/api/reason', {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({query_id:$('#querySelect').value, method:$('#methodSelect').value, seed:Number($('#seedInput').value)})
-    });
-    renderResult(result);
-  } catch (error) { alert(error.message); }
-  finally { button.disabled = false; button.innerHTML = '运行推理 <span>→</span>'; }
+function renderPath(result) {
+  const container = $('pathViz');
+  container.innerHTML = '';
+  if (!result.path) {
+    container.innerHTML = '<p class="control-note">该方法未形成多跳路径，仅返回单步检索结果。</p>';
+    return;
+  }
+  const entities = result.path.entities;
+  const relations = result.path.relations;
+  entities.forEach((entity, index) => {
+    const node = document.createElement('div');
+    node.className = `entity${index === entities.length - 1 ? ' final' : ''}`;
+    node.textContent = entity;
+    container.appendChild(node);
+    if (index < relations.length) {
+      const edge = document.createElement('div');
+      edge.className = 'relation';
+      const label = relationNames[result.path.evidence[index].r] || result.path.evidence[index].r;
+      edge.textContent = label;
+      container.appendChild(edge);
+    }
+  });
 }
 
 function renderResult(result) {
-  $('#emptyState').hidden = true;
-  $('#resultContent').hidden = false;
-  $('#runtime').textContent = `${result.runtime_ms.toFixed(2)} ms · ${result.expanded_nodes} 次扩展/评估`;
-  $('#answer').textContent = result.abstained ? '暂不回答' : (result.answer || '未找到路径');
-  $('#confidence').textContent = pct(result.confidence);
-  $('#confidenceBar').style.width = `${Math.min(100, result.confidence * 100)}%`;
-  $('#abstention').hidden = !result.abstained;
-  if (result.path) {
-    const path = result.path;
-    $('#entityPath').innerHTML = path.entities.map((entity, index) => {
-      const node = `<span class="node">${entity}</span>`;
-      if (index === path.entities.length - 1) return node;
-      return node + `<span class="edge">${labels[path.relations[index]] || path.relations[index]}</span>`;
-    }).join('');
-  } else if (result.retrieved_document) {
-    $('#entityPath').innerHTML = `<span class="node">${result.retrieved_document.s}</span><span class="edge">${labels[result.retrieved_document.r] || result.retrieved_document.r}</span><span class="node">${result.retrieved_document.o}</span>`;
-  } else { $('#entityPath').innerHTML = '<span class="node">无可用路径</span>'; }
-  let evidence = result.verified_evidence || [];
-  if (!evidence.length && result.retrieved_document) evidence = [result.retrieved_document];
-  $('#evidenceList').innerHTML = evidence.length ? evidence.map((e, i) => `<div class="evidence"><b>证据 ${i+1} · ${e.valid ? '已核验' : '未通过核验'}</b>${e.text}</div>`).join('') : '<div class="evidence">无有效证据</div>';
-  $('#candidateRows').innerHTML = (result.top_candidates || []).map(c => `<tr><td>${c.answer}</td><td>${c.relations.map(r => labels[r] || r).join(' → ')}</td><td>${metric(c.probability)}</td><td>${metric(c.features.semantic_mean)}</td><td>${metric(c.features.entity_overlap)}</td><td>${metric(c.features.contrastive_margin)}</td></tr>`).join('') || '<tr><td colspan="6">单步检索基线不生成候选路径</td></tr>';
+  $('loadingState').classList.add('hidden');
+  $('resultContent').classList.remove('hidden');
+  $('answerText').textContent = result.abstained ? '暂不作答' : (result.answer || '未返回答案');
+  const badge = $('answerBadge');
+  badge.className = 'badge';
+  if (result.abstained) {
+    badge.textContent = '低置信度拒答'; badge.classList.add('warning');
+  } else if (result.answer_correct) {
+    badge.textContent = '答案与标注一致';
+  } else {
+    badge.textContent = '答案与标注不一致'; badge.classList.add('error');
+  }
+  $('confidenceValue').textContent = `${(result.confidence * 100).toFixed(1)}%`;
+  $('latencyValue').textContent = `${result.runtime_ms.toFixed(2)} ms`;
+  $('expandedValue').textContent = result.expanded_nodes;
+  $('supportValue').textContent = result.abstained ? '证据不足' : (result.supported ? '已核验' : '未通过');
+  $('goldAnswer').textContent = `标注答案：${result.gold_answer}`;
+  renderPath(result);
+
+  const evidence = result.verified_evidence || [];
+  $('evidenceList').innerHTML = evidence.length ? evidence.map((item, index) => `
+    <div class="evidence-item"><span class="evidence-check">✓ ${index + 1}</span><div>${item.text}<code>${item.id} · 相关性 ${(item.score * 100).toFixed(1)}%</code></div></div>
+  `).join('') : '<div class="evidence-item"><span class="evidence-check">!</span><div>当前方法未提供完整的逐跳证据链。</div></div>';
+
+  const candidates = result.top_candidates || [];
+  $('candidateList').innerHTML = candidates.length ? candidates.map((candidate, index) => `
+    <div class="candidate-row"><span>${index + 1}. ${candidate.entities.join(' → ')}<br><small>${candidate.relations.map(r => relationNames[r] || r).join(' / ')}</small></span><strong>${(candidate.probability * 100).toFixed(1)}%</strong></div>
+  `).join('') : '<p>无候选路径</p>';
 }
 
-async function loadExperiments() {
+async function runReasoning() {
+  setLoading(true);
   try {
-    const results = await api('/api/results');
-    $('#experimentRows').innerHTML = results.methods.map(method => {
-      const m = results.aggregated[method];
-      const std = m.answer_accuracy_std ? ` ± ${pct(m.answer_accuracy_std)}` : '';
-      return `<tr><td>${methodNames[method] || method}</td><td>${pct(m.answer_accuracy)}${std}</td><td>${pct(m.selective_accuracy)}</td><td>${pct(m.abstention_rate)}</td><td>${pct(m.unsupported_prediction_rate)}</td><td>${m.mean_runtime_ms.toFixed(2)}</td></tr>`;
-    }).join('');
-  } catch (_) { $('#experimentRows').innerHTML = '<tr><td colspan="6">请先运行 run_experiments.py</td></tr>'; }
+    const result = await fetchJSON('/api/reason', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({query_id: $('sampleSelect').value, method: $('methodSelect').value})
+    });
+    renderResult(result);
+  } catch (error) {
+    $('loadingState').classList.add('hidden');
+    $('emptyState').classList.remove('hidden');
+    toast(error.message);
+  } finally {
+    $('runButton').disabled = false;
+  }
 }
 
-document.querySelectorAll('.tabs button').forEach(button => button.addEventListener('click', () => {
-  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b === button));
-  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === button.dataset.panel));
-}));
-$('#runButton').addEventListener('click', runReasoning);
-initialize().catch(error => { $('#health').textContent = `连接失败：${error.message}`; });
+function renderExperiments(results) {
+  const methods = results.methods;
+  $('accuracyChart').innerHTML = methods.map(method => {
+    const item = results.aggregated[method];
+    return `<div class="bar-row"><span>${methodNames[method] || method}</span><div class="bars">
+      <div class="bar-track" title="答案准确率"><div class="bar-fill" style="width:${item.answer_accuracy * 100}%"></div></div>
+      <div class="bar-track" title="选择准确率"><div class="bar-fill secondary" style="width:${item.selective_accuracy * 100}%"></div></div>
+    </div><span class="bar-value">${(item.answer_accuracy * 100).toFixed(1)}%</span></div>`;
+  }).join('');
+  $('riskTable').innerHTML = methods.map(method => {
+    const item = results.aggregated[method];
+    return `<tr><td>${methodNames[method] || method}</td><td>${(item.abstention_rate * 100).toFixed(2)}%</td><td>${(item.unsupported_prediction_rate * 100).toFixed(2)}%</td><td>${item.mean_runtime_ms.toFixed(2)} ms</td></tr>`;
+  }).join('');
+  $('experimentNote').textContent = `深绿色为答案准确率，浅绿色为选择准确率。实验时间：${results.created_at_utc.slice(0, 10)}；随机种子：${results.seeds.join('、')}。本结果仅适用于随项目发布的自建教学数据集。`;
+}
+
+async function init() {
+  try {
+    const [health, sampleData, results] = await Promise.all([
+      fetchJSON('/api/health'), fetchJSON('/api/samples'), fetchJSON('/api/results')
+    ]);
+    $('health').textContent = '● 本地服务已连接';
+    $('health').classList.add('online');
+    $('statTriples').textContent = health.triple_count;
+    $('statQueries').textContent = health.query_count;
+    samples = sampleData;
+    const testSamples = samples.filter(item => item.split === 'test');
+    $('sampleSelect').innerHTML = testSamples.map(item => `<option value="${item.id}"${item.id === 'q08' ? ' selected' : ''}>${item.id.toUpperCase()} · ${item.question}</option>`).join('');
+    updateQuestion();
+    renderExperiments(results);
+  } catch (error) {
+    $('health').textContent = '服务连接失败';
+    toast(error.message);
+  }
+}
+
+$('sampleSelect').addEventListener('change', updateQuestion);
+$('runButton').addEventListener('click', runReasoning);
+init();
